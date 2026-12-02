@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="he">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DJ Mixer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🎧 <b>DJ Mixer</b> <span class="muted">YouTube</span></div>
+    <div class="top-mid">
+      <div class="phase-wrap" title="יישור ביטים בין הדקים: כשהסמן במרכז, הביטים מסונכרנים">
+        <span class="lbl">PHASE</span>
+        <div class="phase"><div class="phase-center"></div><div id="phaseDot" class="phase-dot"></div></div>
+      </div>
+    </div>
+    <div class="top-right">
+      <button id="recBtn" class="btn" title="הקלטת המיקס לקובץ">⏺ הקלטה</button>
+      <span id="recTime" class="muted mono"></span>
+      <label class="zoom">זום
+        <button class="btn sm" data-zoom="-1">−</button>
+        <button class="btn sm" data-zoom="1">+</button>
+      </label>
+      <button id="helpBtn" class="btn" title="מקשי קיצור ועזרה">?</button>
+    </div>
+  </header>
+
+  <section class="waves">
+    <canvas id="waveA" class="wave"></canvas>
+    <canvas id="waveB" class="wave"></canvas>
+  </section>
+
+  <main class="console">
+    <section class="deck" id="deckA" data-deck="A"></section>
+    <section class="mixer" id="mixer"></section>
+    <section class="deck" id="deckB" data-deck="B"></section>
+  </main>
+
+  <div id="status" class="status" role="status"></div>
+
+  <dialog id="searchDlg" class="dlg" dir="rtl">
+    <form method="dialog" class="dlg-head">
+      <b>חיפוש ב-YouTube / YouTube Music</b>
+      <button class="btn sm" value="close">✕</button>
+    </form>
+    <form id="searchForm" class="search-row">
+      <input id="searchInput" type="search" placeholder="שם שיר / אמן, או הדבקת קישור" autocomplete="off">
+      <button class="btn primary">חיפוש</button>
+    </form>
+    <div id="searchResults" class="results"></div>
+  </dialog>
+
+  <dialog id="helpDlg" class="dlg" dir="rtl">
+    <form method="dialog" class="dlg-head">
+      <b>איך מקססים</b>
+      <button class="btn sm" value="close">✕</button>
+    </form>
+    <div class="help">
+      <ol>
+        <li>טוענים שיר לכל דק: הדבקת קישור מ-YouTube / YouTube Music, חיפוש 🔍, או גרירת קובץ שמע.</li>
+        <li>ה-BPM מזוהה אוטומטית ונפרשת רשת ביטים (קווים לבנים = תחילת תיבה, אדום = כל 4 תיבות). אם הרשת לא יושבת על התופים: <b>◀ ▶</b> מזיזים אותה, <b>⌖</b> שם ביט במקום הנוכחי, <b>TAP</b> למדידה ידנית.</li>
+        <li>מנגנים דק אחד, בדק השני לוחצים <b>SYNC</b>: הטמפו מותאם והביטים מיושרים. מד ה-PHASE למעלה מראה אם הביטים יושבים (נקודה במרכז).</li>
+        <li>תיקון עדין: כפתורי <b>−/+</b> (Pitch bend) מאטים/מאיצים זמנית, כמו לגעת בפלטה.</li>
+        <li>מעבר: מורידים בס (LOW) בשיר הנכנס, מזיזים את ה-Crossfader, ומחליפים בסים. או לוחצים <b>AUTO MIX</b> למעבר אוטומטי על הביט.</li>
+      </ol>
+      <table class="keys">
+        <tr><th></th><th>דק A</th><th>דק B</th></tr>
+        <tr><td>Play / Pause</td><td>Q</td><td>P</td></tr>
+        <tr><td>Cue</td><td>W</td><td>O</td></tr>
+        <tr><td>Sync</td><td>E</td><td>I</td></tr>
+        <tr><td>Hot cues</td><td>1 2 3 4</td><td>7 8 9 0</td></tr>
+        <tr><td>Loop 4 ביטים</td><td>R</td><td>U</td></tr>
+        <tr><td>Pitch bend −/+</td><td>A / S</td><td>K / L</td></tr>
+        <tr><td>Crossfader</td><td colspan="2">← → (Shift = מרכז)</td></tr>
+      </table>
+      <p class="muted">Shift + לחיצה על Hot cue מוחקת אותו. דאבל-קליק על כפתור סיבובי מאפס אותו.</p>
+    </div>
+  </dialog>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""DJ Mixer local server.
+
+Serves the web app and fetches audio from YouTube / YouTube Music with yt-dlp,
+so the browser gets the real audio: waveform, BPM detection, EQ and sync all
+run on it.
+
+Run:  python server.py            (opens http://localhost:8000)
+      python server.py --port 9000 --no-browser
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+import re
+import threading
+import urllib.parse
+import webbrowser
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(ROOT, "static")
+CACHE_DIR = os.path.join(ROOT, "cache")
+
+VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
+def extract_video_id(text: str) -> str | None:
+    """Accept a bare id or any youtube.com / music.youtube.com / youtu.be link."""
+    text = (text or "").strip()
+    if VIDEO_ID_RE.match(text):
+        return text
+    try:
+        u = urllib.parse.urlparse(text if "://" in text else "https://" + text)
+    except ValueError:
+        return None
+    host = (u.hostname or "").lower()
+    if host.endswith("youtu.be"):
+        cand = u.path.strip("/").split("/")[0]
+        return cand if VIDEO_ID_RE.match(cand) else None
+    if "youtube.com" in host:
+        qs = urllib.parse.parse_qs(u.query)
+        if "v" in qs and VIDEO_ID_RE.match(qs["v"][0]):
+            return qs["v"][0]
+        parts = [p for p in u.path.split("/") if p]
+        if len(parts) >= 2 and parts[0] in ("shorts", "embed", "live", "v"):
+            return parts[1] if VIDEO_ID_RE.match(parts[1]) else None
+    return None
+
+
+def _lock_for(key: str) -> threading.Lock:
+    with _locks_guard:
+        return _locks.setdefault(key, threading.Lock())
+
+
+def _ydl(opts: dict):
+    from yt_dlp import YoutubeDL  # imported lazily so the UI still works without it
+
+    base = {"quiet": True, "no_warnings": True, "noplaylist": True}
+    base.update(opts)
+    return YoutubeDL(base)
+
+
+def search(query: str, limit: int = 12) -> list[dict]:
+    with _ydl({"extract_flat": "in_playlist", "skip_download": True}) as ydl:
+        info = ydl.extract_info(f"ytsearch{limit}:{query}", download=False)
+    results = []
+    for e in info.get("entries") or []:
+        vid = e.get("id")
+        if not vid or not VIDEO_ID_RE.match(vid):
+            continue
+        results.append(
+            {
+                "id": vid,
+                "title": e.get("title") or vid,
+                "channel": e.get("channel") or e.get("uploader") or "",
+                "duration": e.get("duration"),
+                "thumb": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
+            }
+        )
+    return results
+
+
+def load_audio(video_id: str) -> dict:
+    """Download the audio track once into cache/ and return where to fetch it."""
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    meta_path = os.path.join(CACHE_DIR, f"{video_id}.json")
+    with _lock_for(video_id):
+        if os.path.exists(meta_path):
+            with open(meta_path, encoding="utf-8") as f:
+                meta = json.load(f)
+            if os.path.exists(os.path.join(CACHE_DIR, meta["file"])):
+                return _public(meta)
+        opts = {
+            # m4a/AAC decodes in every browser (Safari included); opus as a fallback.
+            "format": "bestaudio[ext=m4a]/bestaudio[acodec^=opus]/bestaudio",
+            "outtmpl": os.path.join(CACHE_DIR, "%(id)s.%(ext)s"),
+        }
+        with _ydl(opts) as ydl:
+            info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=True)
+        files = [p for p in glob.glob(os.path.join(CACHE_DIR, f"{video_id}.*")) if not p.endswith((".json", ".part"))]
+        if not files:
+            raise RuntimeError("ההורדה לא הצליחה")
+        meta = {
+            "id": video_id,
+            "title": info.get("title") or video_id,
+            "channel": info.get("channel") or info.get("uploader") or "",
+            "duration": info.get("duration"),
+            "file": os.path.basename(files[0]),
+        }
+        with open(meta_path, "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False)
+        return _public(meta)
+
+
+def _public(meta: dict) -> dict:
+    out = dict(meta)
+    out["url"] = "/cache/" + urllib.parse.quote(meta["file"])
+    return out
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=STATIC_DIR, **kwargs)
+
+    def log_message(self, fmt, *args):  # keep the console quiet except for errors
+        if args and str(args[1] if len(args) > 1 else "").startswith(("4", "5")):
+            super().log_message(fmt, *args)
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def translate_path(self, path):
+        clean = urllib.parse.unquote(urllib.parse.urlparse(path).path)
+        if clean.startswith("/cache/"):
+            return os.path.join(CACHE_DIR, os.path.basename(clean))
+        return super().translate_path(path)
+
+    def _json(self, status: int, payload) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if not parsed.path.startswith("/api/"):
+            return super().do_GET()
+        qs = urllib.parse.parse_qs(parsed.query)
+        try:
+            if parsed.path == "/api/health":
+                try:
+                    import yt_dlp  # noqa: F401
+
+                    ok = True
+                except ImportError:
+                    ok = False
+                return self._json(200, {"ok": True, "youtube": ok})
+            if parsed.path == "/api/search":
+                q = (qs.get("q") or [""])[0].strip()
+                if not q:
+                    return self._json(400, {"error": "חסר טקסט לחיפוש"})
+                vid = extract_video_id(q)
+                if vid:  # a pasted link: no need to search
+                    return self._json(200, {"results": [{"id": vid, "title": q, "channel": "", "duration": None,
+                                                         "thumb": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg"}]})
+                return self._json(200, {"results": search(q)})
+            if parsed.path == "/api/load":
+                vid = extract_video_id((qs.get("url") or [""])[0])
+                if not vid:
+                    return self._json(400, {"error": "זה לא נראה כמו קישור של YouTube / YouTube Music"})
+                return self._json(200, load_audio(vid))
+            return self._json(404, {"error": "not found"})
+        except ImportError:
+            return self._json(500, {"error": "yt-dlp לא מותקן. הריצו: pip install -U yt-dlp"})
+        except Exception as exc:  # yt-dlp raises many kinds of errors
+            msg = re.sub(r"\x1b\[[0-9;]*m", "", str(exc))
+            return self._json(502, {"error": f"שגיאה מ-YouTube: {msg[:300]}"})
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="DJ Mixer server")
+    ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--no-browser", action="store_true")
+    args = ap.parse_args()
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    url = f"http://localhost:{args.port}"
+    print(f"🎧 DJ Mixer רץ בכתובת {url}  (Ctrl+C לעצירה)")
+    if not args.no_browser:
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()
