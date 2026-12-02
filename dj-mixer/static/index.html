@@ -2,7 +2,15 @@
 <html lang="he">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e0f13">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="DJ Mixer">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
   <title>DJ Mixer</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -22,6 +30,7 @@
         <button class="btn sm" data-zoom="-1">−</button>
         <button class="btn sm" data-zoom="1">+</button>
       </label>
+      <button id="phoneBtn" class="btn" title="פתיחה בטלפון" hidden>📱</button>
       <button id="helpBtn" class="btn" title="מקשי קיצור ועזרה">?</button>
     </div>
   </header>
@@ -31,13 +40,45 @@
     <canvas id="waveB" class="wave"></canvas>
   </section>
 
+  <nav class="tabs" role="tablist">
+    <button class="tab" data-tab="A" role="tab">דק A <span class="tab-dot"></span></button>
+    <button class="tab" data-tab="M" role="tab">מיקסר</button>
+    <button class="tab" data-tab="B" role="tab">דק B <span class="tab-dot"></span></button>
+  </nav>
+
   <main class="console">
     <section class="deck" id="deckA" data-deck="A"></section>
     <section class="mixer" id="mixer"></section>
     <section class="deck" id="deckB" data-deck="B"></section>
   </main>
 
+  <div class="dock">
+    <button class="btn dock-play" data-deck="A">▶︎ A</button>
+    <div class="dock-mid">
+      <input id="dockXf" type="range" min="0" max="1" step="0.001" value="0.5" aria-label="Crossfader">
+      <div class="dock-row">
+        <button class="btn sm dock-sync" data-deck="A">SYNC A</button>
+        <button id="dockAuto" class="btn sm">AUTO MIX</button>
+        <button class="btn sm dock-sync" data-deck="B">SYNC B</button>
+      </div>
+    </div>
+    <button class="btn dock-play" data-deck="B">▶︎ B</button>
+  </div>
+
   <div id="status" class="status" role="status"></div>
+
+  <dialog id="phoneDlg" class="dlg" dir="rtl">
+    <form method="dialog" class="dlg-head">
+      <b>📱 פתיחה בטלפון</b>
+      <button class="btn sm" value="close">✕</button>
+    </form>
+    <div class="phone-body">
+      <p>חברו את הטלפון לאותה רשת Wi-Fi כמו המחשב, וסרקו את הקוד במצלמה:</p>
+      <img id="phoneQr" alt="QR code" width="220" height="220">
+      <p class="mono" dir="ltr" id="phoneUrl"></p>
+      <p class="muted">טיפ: בתפריט הדפדפן בטלפון בחרו "הוספה למסך הבית", והמיקסר ייפתח כמו אפליקציה במסך מלא.</p>
+    </div>
+  </dialog>
 
   <dialog id="searchDlg" class="dlg" dir="rtl">
     <form method="dialog" class="dlg-head">
@@ -64,6 +105,7 @@
         <li>תיקון עדין: כפתורי <b>−/+</b> (Pitch bend) מאטים/מאיצים זמנית, כמו לגעת בפלטה.</li>
         <li>מעבר: מורידים בס (LOW) בשיר הנכנס, מזיזים את ה-Crossfader, ומחליפים בסים. או לוחצים <b>AUTO MIX</b> למעבר אוטומטי על הביט.</li>
       </ol>
+      <p class="touch-only">בטלפון: הלשוניות למעלה עוברות בין דק A, המיקסר ודק B. הפס התחתון (Play, Crossfader, Sync ו-Auto Mix) תמיד זמין. מסובבים כפתור עגול בגרירה של האצבע למעלה או למטה.</p>
       <table class="keys">
         <tr><th></th><th>דק A</th><th>דק B</th></tr>
         <tr><td>Play / Pause</td><td>Q</td><td>P</td></tr>

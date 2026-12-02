@@ -18,8 +18,10 @@ const other = (d) => (d.id === 'A' ? decks.B : decks.A);
 const ACCENT = { A: '#ff8a3d', B: '#3dc6ff' };
 const overviews = { A: null, B: null };
 const resume = () => { if (ctx.state !== 'running') ctx.resume(); };
-document.addEventListener('pointerdown', resume, true);
-document.addEventListener('keydown', resume, true);
+// iOS only unlocks audio inside certain gestures, so listen to all of them.
+for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) document.addEventListener(ev, resume, true);
+// iOS: keep playing even when the ringer switch is on silent.
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) { /* older browsers */ }
 
 // ---------------------------------------------------------------- helpers
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -283,6 +285,10 @@ async function checkServer() {
     const r = await fetch('api/health', { cache: 'no-store' });
     const j = await r.json();
     serverOk = !!j.youtube;
+    if (j.lan_url && !matchMedia('(pointer: coarse), (max-width: 720px)').matches) {
+      $('#phoneBtn').hidden = false;
+      $('#phoneUrl').textContent = j.lan_url;
+    }
     if (!j.youtube) status('yt-dlp לא מותקן בשרת: pip install -U yt-dlp. אפשר לטעון קבצים מהמחשב.', 'err');
   } catch {
     serverOk = false;
@@ -394,6 +400,7 @@ function applyCrossfader() {
   decks.A.xf.gain.setTargetAtTime(a, ctx.currentTime, 0.005);
   decks.B.xf.gain.setTargetAtTime(b, ctx.currentTime, 0.005);
   $('#xfader').value = x;
+  $('#dockXf').value = x;
 }
 
 const knobs = { A: {}, B: {} };
@@ -461,8 +468,7 @@ const autoMix = { active: false };
 function cancelAutoMix() {
   if (!autoMix.active) return;
   autoMix.active = false;
-  $('#autoMix').classList.remove('on');
-  $('#autoMix').textContent = 'AUTO MIX';
+  for (const b of [$('#autoMix'), $('#dockAuto')]) { b.classList.remove('on'); b.textContent = 'AUTO MIX'; }
 }
 function startAutoMix() {
   const from = xf.pos <= 0.5 ? decks.A : decks.B;
@@ -503,8 +509,7 @@ function startAutoMix() {
   kTo.low.set(-26); // incoming bass out until the swap
   let swapped = false;
   autoMix.active = true;
-  $('#autoMix').classList.add('on');
-  $('#autoMix').textContent = 'STOP';
+  for (const b of [$('#autoMix'), $('#dockAuto')]) { b.classList.add('on'); b.textContent = 'STOP'; }
   const step = () => {
     if (!autoMix.active) return;
     const p = Math.max(0, Math.min(1, (performance.now() - start) / (dur * 1000)));
@@ -562,6 +567,45 @@ $$('[data-zoom]').forEach((b) => b.addEventListener('click', () => {
   zoomIdx = Math.max(0, Math.min(ZOOMS.length - 1, zoomIdx - +b.dataset.zoom));
 }));
 $('#helpBtn').addEventListener('click', () => $('#helpDlg').showModal());
+$('#phoneBtn').addEventListener('click', () => {
+  $('#phoneQr').src = 'api/qr?' + Date.now();
+  $('#phoneDlg').showModal();
+});
+
+// ---------------------------------------------------------------- phone layout
+function setTab(t) {
+  document.body.dataset.tab = t;
+  $$('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+  try { localStorage.setItem('dj.tab', t); } catch (_) { /* storage blocked */ }
+}
+$$('.tab').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+let savedTab = 'A';
+try { savedTab = localStorage.getItem('dj.tab') || 'A'; } catch (_) { /* storage blocked */ }
+setTab(savedTab);
+
+$$('.dock-play').forEach((b) => b.addEventListener('click', () => {
+  const d = decks[b.dataset.deck];
+  if (!d.loaded) { setTab(d.id); return status(`טענו שיר לדק ${d.id}`); }
+  d.ui.act.play();
+}));
+$$('.dock-sync').forEach((b) => b.addEventListener('click', () => toggleSync(decks[b.dataset.deck])));
+$('#dockXf').addEventListener('input', (e) => { cancelAutoMix(); xf.pos = +e.target.value; applyCrossfader(); });
+$('#dockXf').addEventListener('dblclick', () => { xf.pos = 0.5; applyCrossfader(); });
+$('#dockAuto').addEventListener('click', () => $('#autoMix').click());
+
+// Keep the phone screen awake while music plays (works where the browser allows it).
+let wakeLock = null, wakeBusy = false;
+async function updateWakeLock(playing) {
+  if (wakeBusy || !navigator.wakeLock) return;
+  wakeBusy = true;
+  try {
+    if (playing && !wakeLock && navigator.wakeLock && document.visibilityState === 'visible') {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!playing && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (_) { wakeLock = null; }
+  wakeBusy = false;
+}
 
 // Dragging the big waveform scrubs the track, like a jog wheel.
 for (const id of ['A', 'B']) {
@@ -625,19 +669,20 @@ function drawVu(canvas, level) {
   const dpr = window.devicePixelRatio || 1;
   const w = Math.round(canvas.clientWidth * dpr), hh = Math.round(canvas.clientHeight * dpr);
   if (canvas.width !== w || canvas.height !== hh) { canvas.width = w; canvas.height = hh; }
+  const horizontal = w > hh; // phone layout lays the meters on their side
   const prev = canvas._peak || 0;
   const peak = Math.max(level, prev * 0.92);
   canvas._peak = peak;
   c.clearRect(0, 0, w, hh);
-  const segs = 16, gap = 2 * dpr, sh = (hh - gap * (segs - 1)) / segs;
+  const segs = 16, gap = 2 * dpr, len = horizontal ? w : hh, sh = (len - gap * (segs - 1)) / segs;
   const db = 20 * Math.log10(Math.max(1e-5, peak));
   const lit = Math.round(((db + 42) / 42) * segs);
   for (let i = 0; i < segs; i++) {
-    const y = hh - (i + 1) * sh - i * gap;
     const on = i < lit;
     const col = i >= segs - 2 ? '255,60,60' : i >= segs - 5 ? '255,200,40' : '60,220,110';
     c.fillStyle = `rgba(${col},${on ? 0.95 : 0.12})`;
-    c.fillRect(0, y, w, sh);
+    if (horizontal) c.fillRect(i * (sh + gap), 0, sh, hh);
+    else c.fillRect(0, hh - (i + 1) * sh - i * gap, w, sh);
   }
 }
 
@@ -681,7 +726,13 @@ function frame() {
     const flash = d.playing && d.bpm && d.beatPhase(pos) < 0.12;
     ui.bpm.classList.toggle('flash', !!flash);
     drawVu(d.vu, d.level());
+    $(`.dock-play[data-deck="${id}"]`).classList.toggle('on', d.playing);
+    setText($(`.dock-play[data-deck="${id}"]`), id + 'dock', (d.playing ? '❚❚ ' : '▶︎ ') + id);
+    $(`.dock-sync[data-deck="${id}"]`).classList.toggle('on', d.syncOn);
+    $(`.tab[data-tab="${id}"]`).classList.toggle('playing', d.playing);
   }
+  const anyPlaying = decks.A.playing || decks.B.playing;
+  if (anyPlaying !== !!wakeLock) updateWakeLock(anyPlaying);
   masterAnalyser.getFloatTimeDomainData(masterBuf);
   let mm = 0; for (let i = 0; i < masterBuf.length; i++) mm = Math.max(mm, Math.abs(masterBuf[i]));
   drawVu($('#masterVu'), mm);

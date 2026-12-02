@@ -6,6 +6,7 @@ so the browser gets the real audio: waveform, BPM detection, EQ and sync all
 run on it.
 
 Run:  python server.py            (opens http://localhost:8000)
+      python server.py --lan      (also reachable from a phone on the same Wi-Fi)
       python server.py --port 9000 --no-browser
 """
 from __future__ import annotations
@@ -15,6 +16,8 @@ import glob
 import json
 import os
 import re
+import socket
+import sys
 import threading
 import urllib.parse
 import webbrowser
@@ -25,6 +28,7 @@ STATIC_DIR = os.path.join(ROOT, "static")
 CACHE_DIR = os.path.join(ROOT, "cache")
 
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+LAN_URL: str | None = None  # set in main() when --lan is used
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
@@ -117,6 +121,40 @@ def load_audio(video_id: str) -> dict:
         return _public(meta)
 
 
+def lan_ip() -> str | None:
+    """The address other devices on the local network can reach us at."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))  # no packet is sent for UDP connect
+            return s.getsockname()[0]
+    except OSError:
+        return None
+
+
+def qr_svg(text: str) -> bytes | None:
+    try:
+        import io
+
+        import qrcode
+        import qrcode.image.svg
+    except ImportError:
+        return None
+    buf = io.BytesIO()
+    qrcode.make(text, image_factory=qrcode.image.svg.SvgPathImage, border=2).save(buf)
+    return buf.getvalue()
+
+
+def print_qr(text: str) -> None:
+    try:
+        import qrcode
+
+        q = qrcode.QRCode(border=1)
+        q.add_data(text)
+        q.print_ascii(invert=True)
+    except Exception:  # missing package or a console that can't draw the blocks
+        pass
+
+
 def _public(meta: dict) -> dict:
     out = dict(meta)
     out["url"] = "/cache/" + urllib.parse.quote(meta["file"])
@@ -162,7 +200,17 @@ class Handler(SimpleHTTPRequestHandler):
                     ok = True
                 except ImportError:
                     ok = False
-                return self._json(200, {"ok": True, "youtube": ok})
+                return self._json(200, {"ok": True, "youtube": ok, "lan_url": LAN_URL})
+            if parsed.path == "/api/qr":
+                svg = qr_svg(LAN_URL) if LAN_URL else None
+                if not svg:
+                    return self._json(404, {"error": "no qr"})
+                self.send_response(200)
+                self.send_header("Content-Type", "image/svg+xml")
+                self.send_header("Content-Length", str(len(svg)))
+                self.end_headers()
+                self.wfile.write(svg)
+                return None
             if parsed.path == "/api/search":
                 q = (qs.get("q") or [""])[0].strip()
                 if not q:
@@ -188,12 +236,26 @@ class Handler(SimpleHTTPRequestHandler):
 def main() -> None:
     ap = argparse.ArgumentParser(description="DJ Mixer server")
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))
-    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--host", default=None)
+    ap.add_argument("--lan", action="store_true", help="allow phones/tablets on the same Wi-Fi to connect")
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
-    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    global LAN_URL
+    for stream in (sys.stdout, sys.stderr):  # Windows consoles default to a legacy code page
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    host = args.host or ("0.0.0.0" if args.lan else "127.0.0.1")
+    server = ThreadingHTTPServer((host, args.port), Handler)
     url = f"http://localhost:{args.port}"
     print(f"🎧 DJ Mixer רץ בכתובת {url}  (Ctrl+C לעצירה)")
+    if host == "0.0.0.0":
+        ip = lan_ip()
+        if ip:
+            LAN_URL = f"http://{ip}:{args.port}"
+            print(f"📱 בטלפון (באותה רשת Wi-Fi) פתחו: {LAN_URL}  או סרקו:")
+            print_qr(LAN_URL)
     if not args.no_browser:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:

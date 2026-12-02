@@ -166,12 +166,109 @@ input:focus-visible, select:focus-visible, .btn:focus-visible, .knob:focus-visib
   .mixer { grid-column: 1 / -1; grid-row: 2; width: auto; }
   #deckB { grid-column: 2; grid-row: 1; }
 }
-@media (max-width: 720px) {
-  .console { grid-template-columns: 1fr; padding: 8px; }
-  #deckB { grid-column: 1; grid-row: auto; }
-  .mixer { grid-row: auto; }
-  .waves { padding: 6px 8px; }
-  .wave { height: 70px; }
-  .phase { width: 140px; }
-  .topbar { padding: 8px; }
+/* ---------- phone ---------- */
+.tabs, .dock { display: none; }
+.touch-only { display: none; }
+#phoneDlg .phone-body { padding: 4px 18px 16px; text-align: center; }
+#phoneQr { background: #fff; border-radius: 10px; padding: 8px; }
+@media (pointer: coarse) {
+  .touch-only { display: block; }
+  .keys, .keys + p { display: none; }
+}
+
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  html, body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+  body { padding-bottom: calc(112px + env(safe-area-inset-bottom)); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+  button, .btn, .pad, .tab { touch-action: manipulation; }
+  input, select { font-size: 16px; } /* stops iOS from zooming in on focus */
+
+  .topbar { padding: calc(6px + env(safe-area-inset-top)) 10px 6px; gap: 6px; flex-wrap: nowrap; }
+  .brand { font-size: 14px; white-space: nowrap; }
+  .brand .muted, .phase-wrap .lbl, #recTime { display: none; }
+  .top-mid { flex: 1; display: flex; justify-content: center; min-width: 0; }
+  .phase { width: 100%; max-width: 160px; }
+  .top-right { gap: 4px; }
+  .zoom { font-size: 0; gap: 2px; }
+  .zoom .btn { font-size: 13px; }
+  #recBtn { font-size: 0; padding: 6px 9px; }
+  #recBtn::before { content: "⏺"; font-size: 13px; }
+  #recBtn.rec::before { content: "⏹"; }
+
+  /* waveforms + tabs stay on screen while a panel scrolls */
+  .waves { position: sticky; top: 0; z-index: 5; padding: 4px 8px; height: 122px; }
+  .wave { height: 56px; }
+  .tabs { display: flex; position: sticky; top: 122px; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .tab { flex: 1; padding: 11px 4px; background: none; border: 0; border-bottom: 3px solid transparent; color: var(--muted); font-weight: 700; font-size: 14px; cursor: pointer; }
+  .tab[data-tab="A"] { --c: #ff8a3d; } .tab[data-tab="B"] { --c: #3dc6ff; } .tab[data-tab="M"] { --c: var(--text); }
+  .tab[aria-selected="true"] { color: var(--c); border-bottom-color: var(--c); }
+  .tab-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: transparent; vertical-align: middle; margin-inline-start: 4px; }
+  .tab.playing .tab-dot { background: var(--good); box-shadow: 0 0 6px var(--good); animation: pulse 1s infinite; }
+
+  .console { display: block; padding: 8px; }
+  .console > section { display: none; }
+  body[data-tab="A"] #deckA, body[data-tab="B"] #deckB, body[data-tab="M"] #mixer { display: flex; }
+  .mixer { width: auto; }
+
+  /* deck: big transport first, then tempo, then the rest */
+  .deck-body, #deckA .deck-body { flex-direction: column; gap: 6px; }
+  .controls { display: contents; }
+  .transport { order: -2; margin-top: 0; }
+  .tempo { order: -1; width: auto; flex-direction: row; align-items: center; gap: 6px; }
+  .tempo-slider { writing-mode: horizontal-tb; direction: ltr; width: auto; flex: 1; min-height: 0; }
+  .bend { flex-direction: row; }
+  .btn.big { height: 64px; font-size: 18px; }
+  .tcol .sync { min-width: 76px; }
+  .pad { height: 48px; font-size: 16px; }
+  .btn.sm { min-height: 36px; min-width: 38px; font-size: 13px; }
+  .row.loops { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .bpm-edit { width: 84px; }
+  .overview { height: 54px; }
+
+  /* mixer: horizontal faders and meters, bigger knobs */
+  .mix-cols { gap: 4px; }
+  .dial { width: 46px; height: 46px; }
+  .ind { height: 15px; transform-origin: 50% 19px; }
+  .fader-wrap { flex-direction: column-reverse; height: auto; width: 100%; gap: 4px; }
+  .fader { writing-mode: horizontal-tb; direction: ltr; width: 100%; }
+  .vu { width: 100%; height: 8px; }
+  .vu.master { width: 100%; height: 10px; }
+  .master-col { flex-basis: 76px; }
+  .mixer .xf-row { display: none; }
+  .automix #autoMix { display: none; }
+
+  /* touch-sized sliders */
+  input[type=range] { -webkit-appearance: none; appearance: none; height: 36px; background: transparent; }
+  input[type=range]::-webkit-slider-runnable-track { height: 6px; background: #3a3f4d; border-radius: 3px; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; margin-top: -12px; border-radius: 8px; background: var(--accent, #e9ecf2); border: 2px solid #000; }
+  input[type=range]::-moz-range-track { height: 6px; background: #3a3f4d; border-radius: 3px; }
+  input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border-radius: 8px; background: var(--accent, #e9ecf2); border: 2px solid #000; }
+  #dockXf::-webkit-slider-thumb { width: 22px; height: 34px; margin-top: -14px; border-radius: 4px; }
+
+  .dock { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; gap: 8px; align-items: stretch;
+    padding: 8px calc(10px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+    background: var(--panel); border-top: 1px solid var(--line); }
+  .dock-play { width: 74px; font-weight: 800; font-size: 17px; border-radius: 10px; }
+  .dock [data-deck="A"] { --accent: #ff8a3d; } .dock [data-deck="B"] { --accent: #3dc6ff; }
+  .dock-play.on { --accent: var(--good); }
+  .dock-mid { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  #dockXf { width: 100%; }
+  .dock-row { display: flex; gap: 4px; }
+  .dock-row .btn { flex: 1; min-width: 0; padding: 5px 2px; font-size: 11px; font-weight: 700; }
+  #dockAuto.on { --accent: var(--warn); }
+  .status { bottom: calc(120px + env(safe-area-inset-bottom)); }
+  #phoneBtn { display: none; }
+}
+
+/* landscape phone: less height, so slimmer waveforms */
+@media (pointer: coarse) and (max-height: 500px) {
+  .waves { height: 92px; }
+  .wave { height: 41px; }
+  .tabs { top: 92px; }
+  .tab { padding: 7px 4px; }
+  body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  .dock { padding-top: 6px; padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
+  .dock-mid { flex-direction: row; align-items: center; gap: 8px; }
+  .dock-row .btn { flex: none; padding: 6px 10px; }
+  .dock-play { height: 48px; }
+  .status { bottom: calc(70px + env(safe-area-inset-bottom)); }
 }
