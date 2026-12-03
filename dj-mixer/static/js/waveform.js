@@ -14,6 +14,7 @@ const css = (name) => getComputedStyle(document.documentElement).getPropertyValu
 export function drawZoomed(canvas, deck, seconds, accent) {
   const ctx = canvas.getContext('2d');
   const { w, h, dpr } = fit(canvas);
+  ctx.clearRect(0, 0, w, h); // the background is translucent: never paint over the last frame
   ctx.fillStyle = css('--wave-bg');
   ctx.fillRect(0, 0, w, h);
   const mid = h / 2;
@@ -116,6 +117,7 @@ export function renderOverview(deck) {
 export function drawOverview(canvas, deck, image, accent) {
   const ctx = canvas.getContext('2d');
   const { w, h, dpr } = fit(canvas);
+  ctx.clearRect(0, 0, w, h); // the background is translucent: never paint over the last frame
   ctx.fillStyle = css('--wave-bg');
   ctx.fillRect(0, 0, w, h);
   if (!deck.loaded || !image) return;

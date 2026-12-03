@@ -85,7 +85,7 @@ function buildDeck(deck) {
   root.style.setProperty('--accent', ACCENT[deck.id]);
   root.innerHTML = `
     <div class="deck-head">
-      <div class="deck-letter">${deck.id}</div>
+      <div class="platter" title="התקליט מסתובב לפי מיקום השיר"><img class="vinyl" src="img/vinyl.webp" alt="" draggable="false"><span class="deck-letter">${deck.id}</span></div>
       <div class="track">
         <div class="title" dir="auto">אין שיר</div>
         <div class="sub mono"><span class="t-el">0:00</span> <span class="muted">/</span> <span class="t-rem">-0:00</span></div>
@@ -158,6 +158,7 @@ function buildDeck(deck) {
     slider: $('.tempo-slider', root), range: $('.range', root),
     overview: $('.overview', root), loading: $('.overview-wrap', root),
     bpmEdit: $('.bpm-edit', root),
+    vinyl: $('.vinyl', root), platter: $('.platter', root),
   };
   deck.ui = ui;
 
@@ -812,6 +813,11 @@ function frame() {
     drawZoomed($(`#wave${id}`), d, zoom, ACCENT[id]);
     drawOverview(ui.overview, d, overviews[id], ACCENT[id]);
     const pos = d.position;
+    // 33⅓ RPM = 200°/s of track time, so scrubbing and pitch move the record too
+    const deg = Math.round(pos * 200) % 360;
+    if (ui.vinylDeg !== deg) { ui.vinylDeg = deg; ui.vinyl.style.transform = `rotate(${deg}deg)`; }
+    ui.platter.classList.toggle('spinning', d.playing);
+    ui.platter.classList.toggle('loaded', d.loaded);
     setText(ui.el, id + 'el', fmtTime(pos));
     setText(ui.rem, id + 'rem', '-' + fmtTime(d.duration - pos));
     setText(ui.bpm, id + 'bpm', d.bpm ? d.currentBpm.toFixed(1) : '---.-');

@@ -9,14 +9,15 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="DJ Mixer">
   <link rel="manifest" href="manifest.json">
-  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icon-192.png" type="image/png">
+  <link rel="preload" href="img/vinyl.webp" as="image">
   <link rel="apple-touch-icon" href="icon-180.png">
   <title>DJ Mixer</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">🎧 <b>DJ Mixer</b> <span class="muted">YouTube</span></div>
+    <div class="brand"><img class="logo" src="img/logo.webp" alt=""> <b>DJ Mixer</b> <span class="muted">YouTube</span></div>
     <div class="top-mid">
       <div class="phase-wrap" title="יישור ביטים בין הדקים: כשהסמן במרכז, הביטים מסונכרנים">
         <span class="lbl">PHASE</span>
@@ -58,10 +59,10 @@
     <div class="dock-mid">
       <input id="dockXf" type="range" min="0" max="1" step="0.001" value="0.5" aria-label="Crossfader">
       <div class="dock-row">
-        <button class="btn sm dock-sync" data-deck="A">SYNC A</button>
-        <button id="dockAutoSync" class="btn sm autosync">AUTO SYNC</button>
-        <button id="dockAuto" class="btn sm">AUTO MIX</button>
-        <button class="btn sm dock-sync" data-deck="B">SYNC B</button>
+        <button class="btn sm dock-sync" data-deck="A">SYNC<br>A</button>
+        <button id="dockAutoSync" class="btn sm autosync">AUTO<br>SYNC</button>
+        <button id="dockAuto" class="btn sm">AUTO<br>MIX</button>
+        <button class="btn sm dock-sync" data-deck="B">SYNC<br>B</button>
       </div>
     </div>
     <button class="btn dock-play" data-deck="B">▶︎ B</button>
