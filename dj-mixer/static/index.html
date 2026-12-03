@@ -21,6 +21,7 @@
       <div class="phase-wrap" title="יישור ביטים בין הדקים: כשהסמן במרכז, הביטים מסונכרנים">
         <span class="lbl">PHASE</span>
         <div class="phase"><div class="phase-center"></div><div id="phaseDot" class="phase-dot"></div></div>
+        <span id="lockTag" class="lock-tag" hidden title="AUTO SYNC: הביטים נעולים">LOCK</span>
       </div>
     </div>
     <div class="top-right">
@@ -58,6 +59,7 @@
       <input id="dockXf" type="range" min="0" max="1" step="0.001" value="0.5" aria-label="Crossfader">
       <div class="dock-row">
         <button class="btn sm dock-sync" data-deck="A">SYNC A</button>
+        <button id="dockAutoSync" class="btn sm autosync">AUTO SYNC</button>
         <button id="dockAuto" class="btn sm">AUTO MIX</button>
         <button class="btn sm dock-sync" data-deck="B">SYNC B</button>
       </div>
@@ -103,6 +105,7 @@
         <li>ה-BPM מזוהה אוטומטית ונפרשת רשת ביטים (קווים לבנים = תחילת תיבה, אדום = כל 4 תיבות). אם הרשת לא יושבת על התופים: <b>◀ ▶</b> מזיזים אותה, <b>⌖</b> שם ביט במקום הנוכחי, <b>TAP</b> למדידה ידנית.</li>
         <li>מנגנים דק אחד, בדק השני לוחצים <b>SYNC</b>: הטמפו מותאם והביטים מיושרים. מד ה-PHASE למעלה מראה אם הביטים יושבים (נקודה במרכז).</li>
         <li>תיקון עדין: כפתורי <b>−/+</b> (Pitch bend) מאטים/מאיצים זמנית, כמו לגעת בפלטה.</li>
+        <li><b>AUTO SYNC</b> (או מקש T): הדק הנכנס ננעל על הדק שמנגן. הטמפו מותאם, רשת הביטים עוקבת אחרי התופים האמיתיים, תיקוני Pitch קטנים מונעים סטייה, ו-Play נכנס בדיוק בתחילת התיבה הבאה. כשהביטים נעולים מופיע <b>LOCK</b> ירוק למעלה.</li>
         <li>מעבר: מורידים בס (LOW) בשיר הנכנס, מזיזים את ה-Crossfader, ומחליפים בסים. או לוחצים <b>AUTO MIX</b> למעבר אוטומטי על הביט.</li>
       </ol>
       <p class="touch-only">בטלפון: הלשוניות למעלה עוברות בין דק A, המיקסר ודק B. הפס התחתון (Play, Crossfader, Sync ו-Auto Mix) תמיד זמין. מסובבים כפתור עגול בגרירה של האצבע למעלה או למטה.</p>

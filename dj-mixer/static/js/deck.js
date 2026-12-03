@@ -1,4 +1,5 @@
 // One deck: playback, tempo, cue points, loops and its mixer channel strip.
+import { FPS } from './analysis.js';
 
 export class Deck {
   constructor(ctx, out, id) {
@@ -65,7 +66,8 @@ export class Deck {
   // ---- transport -----------------------------------------------------
   get position() {
     if (!this.playing) return this.anchorPos;
-    let p = this.anchorPos + (this.ctx.currentTime - this.anchorTime) * this.rate;
+    // max(0,…): a start scheduled for a moment in the future hasn't moved yet
+    let p = this.anchorPos + Math.max(0, this.ctx.currentTime - this.anchorTime) * this.rate;
     if (this.loop.on && p >= this.loop.end) {
       const len = this.loop.end - this.loop.start;
       p = this.loop.start + ((p - this.loop.start) % len);
@@ -74,11 +76,12 @@ export class Deck {
   }
 
   _reanchor() {
+    if (this.anchorTime > this.ctx.currentTime) return; // scheduled start pending
     this.anchorPos = this.position;
     this.anchorTime = this.ctx.currentTime;
   }
 
-  _startSource(pos) {
+  _startSource(pos, when = 0) {
     const src = this.ctx.createBufferSource();
     src.buffer = this.buffer;
     src.playbackRate.value = this.rate;
@@ -91,10 +94,11 @@ export class Deck {
       this.anchorPos = this.duration;
       this.onEnded && this.onEnded(this);
     };
-    src.start(0, Math.max(0, Math.min(pos, this.duration - 0.001)));
+    const now = this.ctx.currentTime;
+    src.start(when > now ? when : 0, Math.max(0, Math.min(pos, this.duration - 0.001)));
     this.source = src;
     this.anchorPos = pos;
-    this.anchorTime = this.ctx.currentTime;
+    this.anchorTime = when > now ? when : now;
   }
 
   _killSource() {
@@ -106,10 +110,11 @@ export class Deck {
     }
   }
 
-  play() {
+  /** Start now, or sample-accurately at AudioContext time `when`, optionally from `pos`. */
+  play(when = 0, pos = this.anchorPos) {
     if (!this.loaded || this.playing) return;
-    if (this.anchorPos >= this.duration - 0.05) this.anchorPos = 0;
-    this._startSource(this.anchorPos);
+    if (pos >= this.duration - 0.05) pos = 0;
+    this._startSource(pos, when);
     this.playing = true;
   }
 
@@ -147,6 +152,10 @@ export class Deck {
   // ---- tempo ---------------------------------------------------------
   _applyRate() {
     if (this.playing) {
+      if (this.anchorTime > this.ctx.currentTime) { // not started yet: just set the rate
+        if (this.source) this.source.playbackRate.value = this.rate;
+        return;
+      }
       this._reanchor();
       if (this.source) this.source.playbackRate.setValueAtTime(this.rate, this.ctx.currentTime);
     }
@@ -177,17 +186,53 @@ export class Deck {
     return true;
   }
 
-  alignPhase(master) {
-    const ratio = (master.currentBpm / this.currentBpm);
+  /** How far (in my beats, -0.5..0.5) I am behind `master`; positive = I should move forward. */
+  phaseError(master) {
+    const ratio = master.currentBpm / this.currentBpm;
     const mult = ratio > 1.5 ? 2 : ratio < 0.67 ? 0.5 : 1; // beats of mine per master beat
     let mp = master.beatPhase() * mult;
-    // with a half-tempo master each of its beats spans two of mine: keep phase in 0..1
-    mp = mp - Math.floor(mp);
+    mp = mp - Math.floor(mp); // with a half-tempo master each of its beats spans two of mine
     let d = mp - this.beatPhase();
     if (d > 0.5) d -= 1;
     if (d < -0.5) d += 1;
+    return d;
+  }
+
+  alignPhase(master) {
+    const d = this.phaseError(master);
     if (Math.abs(d) < 0.002) return;
     this.seek(this.position + d * this.beatLen);
+  }
+
+  /** Beat number at a position (fractional); beat 0, 4, 8… start bars. */
+  beatIndex(pos = this.position) { return this.bpm ? (pos - this.grid) / this.beatLen : 0; }
+
+  /** Nudge the grid toward the real kicks around the playhead, so tracks whose
+   *  tempo wanders (live drums, old records) stay on the grid. Returns the shift (s). */
+  trackGrid() {
+    const env = this.analysis && this.analysis.env;
+    if (!env || !this.bpm || !this.playing) return 0;
+    const pos = this.position, bl = this.beatLen;
+    // centred on the playhead: the whole track is analysed, so we can look ahead as well as back
+    const k0 = Math.ceil((pos - 4 * bl - this.grid) / bl), k1 = Math.floor((pos + 4 * bl - this.grid) / bl);
+    const S = Math.floor(0.4 * bl * FPS); // search up to ±0.4 beat (never onto the off-beat)
+    let best = -1, bestS = 0, base = 0;
+    for (let s = -S; s <= S; s++) {
+      let sc = 0;
+      for (let k = k0; k <= k1; k++) {
+        const f = Math.round((this.grid + k * bl) * FPS) + s;
+        if (f > 0 && f < env.length - 1) sc += env[f] + 0.5 * (env[f - 1] + env[f + 1]);
+      }
+      sc *= 1 - 0.3 * Math.abs(s) / S; // prefer the nearest match
+      if (s === 0) base = sc;
+      if (sc > best) { best = sc; bestS = s; }
+    }
+    // only follow a clear, consistent offset; move part of the way so it stays smooth
+    // (a big jump needs clear evidence; a small correction only needs to be better)
+    if (bestS === 0 || best <= 0 || best < base * (Math.abs(bestS) > 6 ? 1.2 : 1.03)) return 0;
+    const shift = (bestS / FPS) * (Math.abs(bestS) > 6 ? 0.6 : 0.5);
+    this.grid += shift;
+    return shift;
   }
 
   // ---- beat grid -----------------------------------------------------

@@ -219,7 +219,10 @@ function buildDeck(deck) {
     gridL: () => deck.nudgeGrid(-0.005),
     gridR: () => deck.nudgeGrid(0.005),
     gridHere: () => deck.gridHere(),
-    play: () => { deck.toggle(); afterPlay(deck); },
+    play: () => {
+      if (!deck.playing && autoSync.on && canQuantize(deck)) return quantizedStart(deck, other(deck));
+      deck.toggle(); afterPlay(deck);
+    },
     sync: () => toggleSync(deck),
     quant: () => { deck.quantize = !deck.quantize; },
     range: () => {
@@ -252,8 +255,8 @@ function buildDeck(deck) {
   ui.slider.addEventListener('dblclick', () => act.reset());
   $$('[data-bend]', root).forEach((b) => {
     const dir = +b.dataset.bend;
-    const on = (e) => { e.preventDefault(); deck.setBend(dir * (e.shiftKey ? 0.08 : 0.03)); b.classList.add('on'); };
-    const off = () => { if (deck.bend) deck.setBend(0); b.classList.remove('on'); };
+    const on = (e) => { e.preventDefault(); deck.userBend = true; deck.setBend(dir * (e.shiftKey ? 0.08 : 0.03)); b.classList.add('on'); };
+    const off = () => { deck.userBend = false; if (deck.bend) deck.setBend(0); b.classList.remove('on'); };
     b.addEventListener('pointerdown', on);
     b.addEventListener('pointerup', off);
     b.addEventListener('pointerleave', off);
@@ -438,6 +441,9 @@ function buildMixer() {
   mid.appendChild(mk);
   mid.appendChild(h(`<canvas id="masterVu" class="vu master"></canvas>`));
   mid.appendChild(h(`<div class="master-bpm"><div class="muted">BPM</div><div id="masterBpm" class="mono">--</div></div>`));
+  const as = h(`<button class="btn autosync" title="AUTO SYNC (T): נועל את הדק הנכנס על הטמפו והביטים של הדק שמנגן, מתקן סטיות לאורך השיר, ו-Play נכנס בדיוק בתחילת תיבה">AUTO<br>SYNC</button>`);
+  as.addEventListener('click', () => toggleAutoSync());
+  mid.appendChild(as);
   cols.appendChild(mid);
   cols.appendChild(buildChannel(decks.B));
   m.appendChild(cols);
@@ -463,6 +469,94 @@ function buildMixer() {
   $('#autoMix').addEventListener('click', () => (autoMix.active ? cancelAutoMix() : startAutoMix()));
 }
 
+// ---------------------------------------------------------------- auto sync
+// Keeps the incoming deck locked to the one the crowd hears: tempo match, beat grid
+// that follows the real kicks, gentle pitch corrections against drift, and starts
+// that land exactly on the next bar.
+const autoSync = { on: false, master: null, lastTrack: 0, locked: false, integ: 0, lastT: 0, follower: null };
+
+function canQuantize(d) {
+  const o = other(d);
+  return d.loaded && o.loaded && d.bpm && o.bpm && o.playing;
+}
+
+/** Start `f` sample-accurately on the next downbeat of `m`, from a bar start of its own. */
+function quantizedStart(f, m) {
+  f.syncTo(m); // tempo first (f is stopped, so no seek)
+  if (f.id !== m.id) f.syncOn = true;
+  const now = ctx.currentTime;
+  const mi = m.beatIndex();
+  let wait = (Math.ceil(mi / 4 + 1e-3) * 4 - mi) * m.beatLen / m.rate;
+  if (wait < 0.12) wait += (4 * m.beatLen) / m.rate;
+  const fi = f.beatIndex(f.anchorPos);
+  const pos = Math.max(0, f.grid + Math.round(fi / 4) * 4 * f.beatLen);
+  f.play(now + wait, pos);
+  status(`דק ${f.id} ייכנס בדיוק בתחילת התיבה הבאה`);
+  return wait;
+}
+
+function pickMaster() {
+  const A = decks.A, B = decks.B;
+  const live = [A, B].filter((d) => d.playing && d.bpm && d.anchorTime <= ctx.currentTime);
+  if (!live.length) return autoSync.master && autoSync.master.loaded ? autoSync.master : null;
+  if (live.length === 1) return live[0];
+  // both audible: the crossfader decides, with some hysteresis so it doesn't flap mid-fade
+  const cur = autoSync.master;
+  if (cur && live.includes(cur)) {
+    if (cur.id === 'A' && xf.pos > 0.6) return B;
+    if (cur.id === 'B' && xf.pos < 0.4) return A;
+    return cur;
+  }
+  return xf.pos <= 0.5 ? A : B;
+}
+
+function toggleAutoSync(force) {
+  autoSync.on = force ?? !autoSync.on;
+  autoSync.integ = 0;
+  if (!autoSync.on) {
+    for (const d of [decks.A, decks.B]) { d.syncOn = false; if (!d.userBend && d.bend) d.setBend(0); }
+    autoSync.master = null;
+  } else {
+    autoSync.master = pickMaster();
+    const m = autoSync.master;
+    if (m && other(m).loaded && other(m).bpm && m.bpm) other(m).syncTo(m);
+    status('AUTO SYNC פעיל: הדק הנכנס נעול על הביט של הדק שמנגן');
+  }
+  for (const b of $$('.autosync')) b.classList.toggle('on', autoSync.on);
+}
+
+function autoSyncTick() {
+  autoSync.locked = false;
+  if (!autoSync.on) return;
+  const m = pickMaster();
+  autoSync.master = m;
+  if (!m) return;
+  const f = other(m);
+  // 1) follow the real kicks (twice a second)
+  if (performance.now() - autoSync.lastTrack > 500) {
+    autoSync.lastTrack = performance.now();
+    for (const d of [m, f]) if (d.playing && d.anchorTime <= ctx.currentTime) d.trackGrid();
+  }
+  if (!f.loaded || !f.bpm || !m.bpm) return;
+  // 2) tempo lock
+  m.syncOn = false;
+  f.syncOn = true;
+  if (m.bend && !m.userBend) m.setBend(0);
+  // 3) phase lock: a PI controller on small pitch corrections. The integral part learns
+  //    how fast the master's real beat is drifting, so the lock doesn't trail behind it.
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - autoSync.lastT) / 1000);
+  autoSync.lastT = now;
+  if (autoSync.follower !== f) { autoSync.follower = f; autoSync.integ = 0; }
+  if (!(m.playing && f.playing) || f.anchorTime > ctx.currentTime || f.userBend) return;
+  const d = f.phaseError(m);
+  if (Math.abs(d) > 0.3) { autoSync.integ = 0; f.setBend(0); f.alignPhase(m); return; }
+  autoSync.integ = Math.max(-0.3, Math.min(0.3, autoSync.integ + d * dt));
+  const bend = Math.max(-0.03, Math.min(0.03, d * 0.3 + autoSync.integ * 0.1));
+  if (Math.abs(bend - f.bend) > 0.0003) f.setBend(bend);
+  autoSync.locked = Math.abs(d) < 0.02;
+}
+
 // ---------------------------------------------------------------- auto mix
 const autoMix = { active: false };
 function cancelAutoMix() {
@@ -481,26 +575,16 @@ function startAutoMix() {
   if (from.playing && from.bpm && to.bpm) {
     to.syncTo(from); to.syncOn = true;
   }
+  let waitStart = 0;
   if (!to.playing) {
     if (from.playing && from.bpm && to.bpm) {
       // start on the next bar of the playing deck, from the incoming deck's cue (a beat)
       to.seek(to.cue);
-      const fp = from.position;
-      const bar = 4 * from.beatLen;
-      const k = Math.floor((fp - from.grid) / bar) + 1;
-      const wait = (from.grid + k * bar - fp) / from.rate;
-      const t0 = performance.now();
-      const tick = () => {
-        if (!autoMix.active) return;
-        if (performance.now() - t0 >= wait * 1000 - 8) { to.play(); to.alignPhase(from); }
-        else requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
+      waitStart = quantizedStart(to, from);
     } else to.play();
   }
   const beats = +$('#mixLen').value;
   const bpm = (from.playing && from.bpm ? from.currentBpm : to.currentBpm) || 120;
-  const waitStart = from.playing && !to.playing ? 4 * 60 / bpm : 0;
   const dur = (beats * 60) / bpm;
   const start = performance.now() + waitStart * 1000;
   const x0 = xf.pos, x1 = to.id === 'A' ? 0 : 1;
@@ -612,6 +696,7 @@ $$('.dock-sync').forEach((b) => b.addEventListener('click', () => toggleSync(dec
 $('#dockXf').addEventListener('input', (e) => { cancelAutoMix(); xf.pos = +e.target.value; applyCrossfader(); });
 $('#dockXf').addEventListener('dblclick', () => { xf.pos = 0.5; applyCrossfader(); });
 $('#dockAuto').addEventListener('click', () => $('#autoMix').click());
+$('#dockAutoSync').addEventListener('click', () => toggleAutoSync());
 
 // Keep the phone screen awake while music plays (works where the browser allows it).
 let wakeLock = null, wakeBusy = false;
@@ -664,6 +749,7 @@ document.addEventListener('keydown', (e) => {
     return applyCrossfader();
   }
   const m = KEYMAP[e.code?.startsWith('Digit') ? e.code.slice(5) : e.key.toLowerCase()];
+  if (e.key.toLowerCase() === 't' && !e.repeat) { e.preventDefault(); return toggleAutoSync(); }
   if (!m || e.repeat) return;
   e.preventDefault();
   const d = decks[m[0]], a = m[1];
@@ -671,8 +757,8 @@ document.addEventListener('keydown', (e) => {
   else if (a === 'cue') d.cuePress();
   else if (a === 'sync') toggleSync(d);
   else if (a === 'loop') d.setLoop(4);
-  else if (a === 'bend-') d.setBend(-0.03);
-  else if (a === 'bend+') d.setBend(0.03);
+  else if (a === 'bend-') { d.userBend = true; d.setBend(-0.03); }
+  else if (a === 'bend+') { d.userBend = true; d.setBend(0.03); }
   else if (a.startsWith('hc')) d.hotCue(+a[2], e.shiftKey);
 });
 document.addEventListener('keyup', (e) => {
@@ -680,7 +766,7 @@ document.addEventListener('keyup', (e) => {
   if (!m) return;
   const d = decks[m[0]];
   if (m[1] === 'cue') d.cueRelease();
-  if (m[1].startsWith('bend')) d.setBend(0);
+  if (m[1].startsWith('bend')) { d.userBend = false; d.setBend(0); }
 });
 
 // ---------------------------------------------------------------- render loop
@@ -711,6 +797,7 @@ const setText = (el, key, txt) => { if (last[key] !== txt) { last[key] = txt; el
 
 function frame() {
   const zoom = ZOOMS[zoomIdx];
+  autoSyncTick();
   for (const id of ['A', 'B']) {
     const d = decks[id], ui = d.ui;
     // keep a synced deck's tempo locked to the other deck
@@ -766,6 +853,8 @@ function frame() {
     dot.style.left = `${50 + dph * 100}%`;
     dot.className = 'phase-dot ' + (Math.abs(dph) < 0.03 ? 'good' : Math.abs(dph) < 0.1 ? 'ok' : 'bad');
   } else { dot.style.left = '50%'; dot.className = 'phase-dot idle'; }
+  $('#lockTag').classList.toggle('on', autoSync.locked);
+  $('#lockTag').hidden = !autoSync.on;
   const live = [A, B].filter((d) => d.playing && d.bpm);
   const mb = live.length ? (xf.pos <= 0.5 && A.playing ? A : live.find((d) => d.id === 'B') || live[0]).currentBpm.toFixed(1) : '--';
   setText($('#masterBpm'), 'mbpm', mb);

@@ -77,8 +77,9 @@ export async function analyze(buffer) {
     colors[f * 3] = Math.max(0, r); colors[f * 3 + 1] = Math.max(0, g); colors[f * 3 + 2] = Math.max(0, b);
   }
 
-  const { bpm, offset } = detectBeat(lowRms, fullRms);
-  return { peak, colors, frames, bpm, offset, duration: buffer.duration };
+  const { bpm, offset, env } = detectBeat(lowRms, fullRms);
+  // env (onset strength per frame) lets AUTO SYNC follow the real kicks while playing
+  return { peak, colors, frames, bpm, offset, env, duration: buffer.duration };
 }
 
 function onsetEnvelope(lowRms, fullRms) {
@@ -105,7 +106,7 @@ function onsetEnvelope(lowRms, fullRms) {
 export function detectBeat(lowRms, fullRms) {
   const env = onsetEnvelope(lowRms, fullRms);
   const n = env.length;
-  if (n < FPS * 4) return { bpm: 0, offset: 0 };
+  if (n < FPS * 4) return { bpm: 0, offset: 0, env };
 
   // 1) Coarse tempo: autocorrelation over 60-200 BPM using up to 2 minutes from the middle.
   const span = Math.min(n, FPS * 120);
@@ -161,5 +162,5 @@ export function detectBeat(lowRms, fullRms) {
   const beatLen = 60 / bpm;
   let offset = best.phase / FPS;
   offset = ((offset % beatLen) + beatLen) % beatLen;
-  return { bpm, offset };
+  return { bpm, offset, env };
 }
