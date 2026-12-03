@@ -1,0 +1,11 @@
+<resources>
+    <color name="blush">#FFF7F9</color>
+    <color name="ic_bg">#FDE7EE</color>
+    <style name="Theme.Brides" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/blush</item>
+        <item name="android:statusBarColor">@color/blush</item>
+        <item name="android:navigationBarColor">@color/blush</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>
