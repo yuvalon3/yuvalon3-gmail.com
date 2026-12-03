@@ -289,10 +289,10 @@ async function checkServer() {
       $('#phoneBtn').hidden = false;
       $('#phoneUrl').textContent = j.lan_url;
     }
-    if (!j.youtube) status('yt-dlp לא מותקן בשרת: pip install -U yt-dlp. אפשר לטעון קבצים מהמחשב.', 'err');
+    if (!j.youtube) status(android ? 'מנוע ההורדה לא עלה. בדקו חיבור לאינטרנט ופתחו את האפליקציה מחדש' : 'yt-dlp לא מותקן בשרת: pip install -U yt-dlp. אפשר לטעון קבצים מהמחשב.', 'err');
   } catch {
     serverOk = false;
-    status('השרת המקומי לא רץ, ולכן טעינה מ-YouTube לא זמינה. הריצו python server.py. בינתיים אפשר לגרור קבצי שמע.', 'err');
+    status(android ? 'מנוע ההורדה לא עלה. נסו לסגור ולפתוח את האפליקציה' : 'השרת המקומי לא רץ, ולכן טעינה מ-YouTube לא זמינה. הריצו python server.py. בינתיים אפשר לגרור קבצי שמע.', 'err');
   }
 }
 
@@ -531,28 +531,48 @@ function startAutoMix() {
 
 // ---------------------------------------------------------------- recording
 let recorder = null, recStart = 0;
+const android = window.DJAndroid; // present inside the Android app
+const toB64 = (buf) => {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
 $('#recBtn').addEventListener('click', () => {
   const btn = $('#recBtn');
   if (recorder) { recorder.stop(); return; }
   const chunks = [];
   const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
   if (!mime) return status('הדפדפן לא תומך בהקלטה', 'err');
+  const d = new Date();
+  const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+  const fileName = `mix-${stamp}.${mime.includes('mp4') ? 'm4a' : 'webm'}`;
+  // In the Android app a blob link can't be downloaded, so stream chunks to a file as they come.
+  const toPhone = !!android && android.recBegin(fileName, mime);
+  let written = Promise.resolve();
   recorder = new MediaRecorder(recDest.stream, { mimeType: mime, audioBitsPerSecond: 256000 });
-  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-  recorder.onstop = () => {
-    const blob = new Blob(chunks, { type: mime });
-    const a = document.createElement('a');
-    const d = new Date();
-    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
-    a.href = URL.createObjectURL(blob);
-    a.download = `mix-${stamp}.${mime.includes('mp4') ? 'm4a' : 'webm'}`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  recorder.ondataavailable = (e) => {
+    if (!e.data.size) return;
+    if (toPhone) written = written.then(() => e.data.arrayBuffer()).then((b) => android.recChunk(toB64(b)));
+    else chunks.push(e.data);
+  };
+  recorder.onstop = async () => {
+    if (toPhone) {
+      await written;
+      status('המיקס נשמר: ' + android.recEnd());
+    } else {
+      const blob = new Blob(chunks, { type: mime });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = fileName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      status('ההקלטה נשמרה');
+    }
     recorder = null;
     btn.classList.remove('rec');
     btn.textContent = '⏺ הקלטה';
     $('#recTime').textContent = '';
-    status('ההקלטה נשמרה');
   };
   recorder.start(1000);
   recStart = performance.now();
@@ -760,4 +780,13 @@ buildMixer();
 applyCrossfader();
 checkServer();
 requestAnimationFrame(frame);
-window.dj = { decks, ctx, xf, applyCrossfader, loadFromFile };
+/** A link shared into the Android app (e.g. from YouTube Music): load it into a free deck. */
+function loadShared(text) {
+  const d = [decks.A, decks.B].find((x) => !x.loaded) || [decks.A, decks.B].find((x) => !x.playing);
+  if (!d) return status('שני הדקים מנגנים. עצרו אחד מהם וטענו את השיר מחדש', 'err');
+  setTab(d.id);
+  d.ui.root.querySelector('.url').value = text;
+  loadFromYouTube(d, text);
+}
+
+window.dj = { decks, ctx, xf, applyCrossfader, loadFromFile, loadShared };
